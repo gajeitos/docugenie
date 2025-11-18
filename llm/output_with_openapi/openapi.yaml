@@ -1,0 +1,1562 @@
+
+openapi: 3.0.0
+info:
+  title: Timekeeping System API
+  version: 1.0.0
+  description: QR-based timekeeping system with GPS verification
+servers:
+  - url: /api/v1
+    description: API v1
+security:
+  - BearerAuth: []
+tags:
+  - name: Authentication
+    description: User authentication and token management
+  - name: User Management
+    description: Operations related to user accounts (Admin only)
+  - name: Location Management
+    description: Operations related to managing locations (Admin only)
+  - name: QR Code Management
+    description: Operations related to generating and managing QR codes for locations (Admin only)
+  - name: Time Entries
+    description: Operations related to clocking in/out and managing time entries
+  - name: Reports
+    description: Operations related to generating timekeeping reports
+  - name: Health
+    description: Health check endpoint
+  - name: Root
+    description: Root endpoint
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      operationId: health_check
+      tags:
+        - Health
+      responses:
+        '200':
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  version:
+                    type: string
+                    example: 1.0.0
+                  app_name:
+                    type: string
+                    example: Timekeeping System
+  /:
+    get:
+      summary: Root endpoint
+      operationId: root
+      tags:
+        - Root
+      responses:
+        '200':
+          description: Welcome message
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Timekeeping System API
+                  version:
+                    type: string
+                    example: 1.0.0
+                  docs:
+                    type: string
+                    example: /api/docs
+  /auth/login:
+    post:
+      summary: Authenticate user and return JWT tokens
+      operationId: login
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Successful login, returns access and refresh tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '401':
+          description: Incorrect email or password / User not found or inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: User account is inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/refresh:
+    post:
+      summary: Refresh access token using refresh token
+      operationId: refresh_token
+      tags:
+        - Authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: New access token generated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  token_type:
+                    type: string
+                    example: bearer
+                  expires_in:
+                    type: integer
+                    example: 3600
+        '401':
+          description: Invalid refresh token / User not found or inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /auth/logout:
+    post:
+      summary: Logout user (client should discard tokens)
+      operationId: logout
+      tags:
+        - Authentication
+      security:
+        - BearerAuth: []
+      responses:
+        '204':
+          description: Successfully logged out
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /users:
+    get:
+      summary: Get list of users (Admin only)
+      description: Supports pagination, filtering by role and active status, and search
+      operationId: list_users
+      tags:
+        - User Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          description: Page number for pagination
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Number of items per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: role
+          in: query
+          description: Filter by user role
+          schema:
+            $ref: '#/components/schemas/UserRole'
+        - name: is_active
+          in: query
+          description: Filter by active status
+          schema:
+            type: boolean
+        - name: search
+          in: query
+          description: Search by email, first name, or last name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create a new user (Admin only)
+      operationId: create_user
+      tags:
+        - User Management
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreate'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Email already registered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+  /users/{user_id}:
+    get:
+      summary: Get user by ID (Admin only)
+      operationId: get_user
+      tags:
+        - User Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: ID of the user to retrieve
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Update user (Admin only)
+      operationId: update_user
+      tags:
+        - User Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: ID of the user to update
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserUpdate'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+    delete:
+      summary: Soft delete user by setting is_active to False (Admin only)
+      operationId: delete_user
+      tags:
+        - User Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          description: ID of the user to delete
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '204':
+          description: User soft deleted successfully
+        '400':
+          description: Cannot delete your own account
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /locations:
+    get:
+      summary: Get list of all locations (Admin only)
+      operationId: list_locations
+      tags:
+        - Location Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: is_active
+          in: query
+          description: Filter by active status
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: List of locations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationsListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Create a new location (Admin only)
+      operationId: create_location
+      tags:
+        - Location Management
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationCreate'
+      responses:
+        '201':
+          description: Location created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationResponse'
+        '400':
+          description: Invalid coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+  /locations/{location_id}:
+    get:
+      summary: Get location by ID (Admin only)
+      operationId: get_location
+      tags:
+        - Location Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: location_id
+          in: path
+          required: true
+          description: ID of the location to retrieve
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Location details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Update location (Admin only)
+      operationId: update_location
+      tags:
+        - Location Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: location_id
+          in: path
+          required: true
+          description: ID of the location to update
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LocationUpdate'
+      responses:
+        '200':
+          description: Location updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LocationResponse'
+        '400':
+          description: Invalid coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+    delete:
+      summary: Soft delete location by setting is_active to False (Admin only)
+      operationId: delete_location
+      tags:
+        - Location Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: location_id
+          in: path
+          required: true
+          description: ID of the location to delete
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '204':
+          description: Location soft deleted successfully
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /locations/{location_id}/qr-code:
+    get:
+      summary: Get current active QR code for a location (Admin only)
+      description: Generates new one if none exists or if expired
+      operationId: get_qr_code
+      tags:
+        - QR Code Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: location_id
+          in: path
+          required: true
+          description: ID of the location
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: QR code data and image
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  qr_code_data:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  expires_at:
+                    type: string
+                    format: date-time
+                    example: '2023-10-27T10:05:00Z'
+                  qr_image_base64:
+                    type: string
+                    format: byte
+                    description: Base64 encoded PNG image of the QR code
+        '400':
+          description: Location is inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /locations/{location_id}/qr-code/regenerate:
+    post:
+      summary: Manually regenerate QR code for a location (Admin only)
+      operationId: regenerate_qr_code
+      tags:
+        - QR Code Management
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: location_id
+          in: path
+          required: true
+          description: ID of the location
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: New QR code data and image
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  qr_code_data:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  expires_at:
+                    type: string
+                    format: date-time
+                    example: '2023-10-27T10:05:00Z'
+                  qr_image_base64:
+                    type: string
+                    format: byte
+                    description: Base64 encoded PNG image of the QR code
+        '400':
+          description: Location is inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Admin privileges required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /time-entries/clock-in:
+    post:
+      summary: Clock in at a location using QR code
+      operationId: clock_in
+      tags:
+        - Time Entries
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClockInRequest'
+      responses:
+        '201':
+          description: Successfully clocked in
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClockInResponse'
+        '400':
+          description: Already clocked in / Invalid QR code / Not at location / Invalid GPS coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Location not found or inactive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+  /time-entries/clock-out:
+    post:
+      summary: Clock out from current active time entry using QR code
+      operationId: clock_out
+      tags:
+        - Time Entries
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClockOutRequest'
+      responses:
+        '200':
+          description: Successfully clocked out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClockOutResponse'
+        '400':
+          description: No active clock-in / Invalid QR code / Not at location / Must clock out at same location / Invalid GPS coordinates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+  /time-entries/current:
+    get:
+      summary: Get current active time entry for the logged-in user
+      operationId: get_current_time_entry
+      tags:
+        - Time Entries
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Current active time entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentTimeEntryResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: No active clock-in found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /time-entries:
+    get:
+      summary: Get list of time entries
+      description: Regular users can only see their own entries. Admins can see all entries and filter by user_id.
+      operationId: list_time_entries
+      tags:
+        - Time Entries
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          description: Filter by user ID (Admin only)
+          schema:
+            type: integer
+            minimum: 1
+        - name: location_id
+          in: query
+          description: Filter by location ID
+          schema:
+            type: integer
+            minimum: 1
+        - name: start_date
+          in: query
+          description: Filter entries clocked in on or after this date
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          description: Filter entries clocked in on or before this date
+          schema:
+            type: string
+            format: date
+        - name: page
+          in: query
+          description: Page number for pagination
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          description: Number of items per page
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: List of time entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeEntriesListResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /time-entries/{entry_id}:
+    get:
+      summary: Get time entry by ID
+      description: Regular users can only see their own entries.
+      operationId: get_time_entry
+      tags:
+        - Time Entries
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          description: ID of the time entry to retrieve
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Time entry details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TimeEntryDetailResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Time entry not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /reports/summary:
+    get:
+      summary: Get time entry summary report
+      description: Regular users can only see their own summary. Admins can see any user's summary.
+      operationId: get_time_summary
+      tags:
+        - Reports
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: user_id
+          in: query
+          description: ID of the user for whom to generate the report (Admin only)
+          schema:
+            type: integer
+            minimum: 1
+        - name: start_date
+          in: query
+          description: Start date for the report period (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          description: End date for the report period (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Time entry summary report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportSummaryResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UserRole:
+      type: string
+      enum:
+        - admin
+        - employee
+      description: Role of the user
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: user@example.com
+        password:
+          type: string
+          format: password
+          example: string
+    TokenResponse:
+      type: object
+      required:
+        - access_token
+        - refresh_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refresh_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        token_type:
+          type: string
+          default: bearer
+          example: bearer
+        expires_in:
+          type: integer
+          example: 3600
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    UserBase:
+      type: object
+      required:
+        - email
+        - first_name
+        - last_name
+      properties:
+        email:
+          type: string
+          format: email
+          example: john.doe@example.com
+        first_name:
+          type: string
+          example: John
+        last_name:
+          type: string
+          example: Doe
+        role:
+          $ref: '#/components/schemas/UserRole'
+          default: employee
+    UserCreate:
+      allOf:
+        - $ref: '#/components/schemas/UserBase'
+        - type: object
+          required:
+            - password
+          properties:
+            password:
+              type: string
+              format: password
+              example: password123
+    UserUpdate:
+      type: object
+      properties:
+        first_name:
+          type: string
+          example: Jonathan
+        last_name:
+          type: string
+          example: Smith
+        role:
+          $ref: '#/components/schemas/UserRole'
+        is_active:
+          type: boolean
+    UserResponse:
+      allOf:
+        - $ref: '#/components/schemas/UserBase'
+        - type: object
+          required:
+            - id
+            - is_active
+            - created_at
+            - updated_at
+          properties:
+            id:
+              type: integer
+              example: 1
+            is_active:
+              type: boolean
+              example: true
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+    UsersListResponse:
+      type: object
+      required:
+        - users
+        - total
+        - page
+        - limit
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        total:
+          type: integer
+          example: 10
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+    LocationBase:
+      type: object
+      required:
+        - name
+        - latitude
+        - longitude
+      properties:
+        name:
+          type: string
+          example: Main Office
+        address:
+          type: string
+          nullable: true
+          example: 123 Main St
+        latitude:
+          type: number
+          format: float
+          minimum: -90
+          maximum: 90
+          example: 40.7128
+        longitude:
+          type: number
+          format: float
+          minimum: -180
+          maximum: 180
+          example: -74.0060
+        radius_meters:
+          type: integer
+          minimum: 10
+          maximum: 1000
+          default: 50
+          example: 50
+    LocationCreate:
+      allOf:
+        - $ref: '#/components/schemas/LocationBase'
+    LocationUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          example: New Main Office Name
+        address:
+          type: string
+          nullable: true
+          example: 456 New Address
+        latitude:
+          type: number
+          format: float
+          minimum: -90
+          maximum: 90
+          example: 40.7130
+        longitude:
+          type: number
+          format: float
+          minimum: -180
+          maximum: 180
+          example: -74.0062
+        radius_meters:
+          type: integer
+          minimum: 10
+          maximum: 1000
+          example: 60
+        is_active:
+          type: boolean
+    LocationResponse:
+      allOf:
+        - $ref: '#/components/schemas/LocationBase'
+        - type: object
+          required:
+            - id
+            - is_active
+            - created_at
+            - updated_at
+          properties:
+            id:
+              type: integer
+              example: 1
+            is_active:
+              type: boolean
+              example: true
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+    LocationsListResponse:
+      type: object
+      required:
+        - locations
+      properties:
+        locations:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationResponse'
+    ClockInRequest:
+      type: object
+      required:
+        - qr_code_data
+        - latitude
+        - longitude
+        - timestamp
+      properties:
+        qr_code_data:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        latitude:
+          type: number
+          format: float
+          minimum: -90
+          maximum: 90
+          example: 40.7128
+        longitude:
+          type: number
+          format: float
+          minimum: -180
+          maximum: 180
+          example: -74.0060
+        timestamp:
+          type: string
+          format: date-time
+          example: '2023-10-27T09:00:00Z'
+    ClockOutRequest:
+      type: object
+      required:
+        - qr_code_data
+        - latitude
+        - longitude
+        - timestamp
+      properties:
+        qr_code_data:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        latitude:
+          type: number
+          format: float
+          minimum: -90
+          maximum: 90
+          example: 40.7128
+        longitude:
+          type: number
+          format: float
+          minimum: -180
+          maximum: 180
+          example: -74.0060
+        timestamp:
+          type: string
+          format: date-time
+          example: '2023-10-27T17:00:00Z'
+        notes:
+          type: string
+          nullable: true
+          example: Finished daily tasks.
+    LocationInfo:
+      type: object
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Main Office
+    UserInfo:
+      type: object
+      required:
+        - id
+        - first_name
+        - last_name
+      properties:
+        id:
+          type: integer
+          example: 1
+        first_name:
+          type: string
+          example: John
+        last_name:
+          type: string
+          example: Doe
+    TimeEntryResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - location_id
+        - clock_in_time
+        - created_at
+      properties:
+        id:
+          type: integer
+          example: 1
+        user_id:
+          type: integer
+          example: 1
+        location_id:
+          type: integer
+          example: 1
+        clock_in_time:
+          type: string
+          format: date-time
+          example: '2023-10-27T09:00:00Z'
+        clock_out_time:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2023-10-27T17:00:00Z'
+        total_hours:
+          type: number
+          format: float
+          nullable: true
+          example: 8.00
+        notes:
+          type: string
+          nullable: true
+          example: Daily work
+        created_at:
+          type: string
+          format: date-time
+    TimeEntryDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/TimeEntryResponse'
+        - type: object
+          required:
+            - user
+            - location
+            - clock_in_latitude
+            - clock_in_longitude
+          properties:
+            user:
+              $ref: '#/components/schemas/UserInfo'
+            location:
+              $ref: '#/components/schemas/LocationInfo'
+            clock_in_latitude:
+              type: number
+              format: float
+              example: 40.7128
+            clock_in_longitude:
+              type: number
+              format: float
+              example: -74.0060
+            clock_out_latitude:
+              type: number
+              format: float
+              nullable: true
+              example: 40.7129
+            clock_out_longitude:
+              type: number
+              format: float
+              nullable: true
+              example: -74.0061
+    ClockInResponse:
+      type: object
+      required:
+        - id
+        - user_id
+        - location
+        - clock_in_time
+        - status
+      properties:
+        id:
+          type: integer
+          example: 1
+        user_id:
+          type: integer
+          example: 1
+        location:
+          $ref: '#/components/schemas/LocationInfo'
+        clock_in_time:
+          type: string
+          format: date-time
+          example: '2023-10-27T09:00:00Z'
+        status:
+          type: string
+          example: clocked_in
+    ClockOutResponse:
+      type: object
+      required:
+        - id
+        - clock_in_time
+        - clock_out_time
+        - total_hours
+        - status
+      properties:
+        id:
+          type: integer
+          example: 1
+        clock_in_time:
+          type: string
+          format: date-time
+          example: '2023-10-27T09:00:00Z'
+        clock_out_time:
+          type: string
+          format: date-time
+          example: '2023-10-27T17:00:00Z'
+        total_hours:
+          type: number
+          format: float
+          example: 8.00
+        status:
+          type: string
+          example: clocked_out
+    CurrentTimeEntryResponse:
+      type: object
+      required:
+        - id
+        - location
+        - clock_in_time
+        - status
+      properties:
+        id:
+          type: integer
+          example: 1
+        location:
+          $ref: '#/components/schemas/LocationInfo'
+        clock_in_time:
+          type: string
+          format: date-time
+          example: '2023-10-27T09:00:00Z'
+        status:
+          type: string
+          example: clocked_in
+    TimeEntriesListResponse:
+      type: object
+      required:
+        - entries
+        - total
+        - page
+        - limit
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimeEntryDetailResponse'
+        total:
+          type: integer
+          example: 100
+        page:
+          type: integer
+          example: 1
+        limit:
+          type: integer
+          example: 20
+    LocationSummary:
+      type: object
+      required:
+        - location_name
+        - hours
+      properties:
+        location_name:
+          type: string
+          example: Main Office
+        hours:
+          type: number
+          format: float
+          example: 160.50
+    ReportSummaryResponse:
+      type: object
+      required:
+        - user_id
+        - user_name
+        - period
+        - total_hours
+        - total_days_worked
+        - average_hours_per_day
+        - entries_by_location
+      properties:
+        user_id:
+          type: integer
+          example: 1
+        user_name:
+          type: string
+          example: John Doe
+        period:
+          type: object
+          properties:
+            start_date:
+              type: string
+              format: date
+              nullable: true
+              example: '2023-10-01'
+            end_date:
+              type: string
+              format: date
+              nullable: true
+              example: '2023-10-31'
+        total_hours:
+          type: number
+          format: float
+          example: 160.50
+        total_days_worked:
+          type: integer
+          example: 20
+        average_hours_per_day:
+          type: number
+          format: float
+          example: 8.02
+        entries_by_location:
+          type: array
+          items:
+            $ref: '#/components/schemas/LocationSummary'
+    ErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+          example: "Could not validate credentials"
+        message:
+          type: string
+          example: "Unauthorized"
+    ValidationErrorResponse:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  type: string
+              msg:
+                type: string
+              type:
+                type: string
+          example:
+            - loc:
+                - body
+                - email
+              msg: value is not a valid email address
+              type: value_error.email
+        message:
+          type: string
+          example: "Validation error"
